@@ -139,7 +139,7 @@ class PhotoWidget : AppWidgetProvider() {
             if (shape == 2) { val s = min(w, h); w = s; h = s }
             val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val c = Canvas(out)
-            val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
             val r = min(w, h) * 0.07f
             when (shape) {
