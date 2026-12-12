@@ -2,22 +2,31 @@ package com.example.photowidgets
 
 import android.app.AlarmManager
 import android.app.PendingIntent
-import android.os.SystemClock
-import android.content.ComponentName
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.*
 import android.net.Uri
+import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import java.io.File
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
 class PhotoWidget : AppWidgetProvider() {
 
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         ids.forEach { update(ctx, mgr, it) }
+    }
+
+    override fun onAppWidgetOptionsChanged(ctx: Context, mgr: AppWidgetManager, id: Int, newOptions: Bundle) {
+        update(ctx, mgr, id) // перерисовать под новый размер
     }
 
     override fun onDeleted(ctx: Context, ids: IntArray) {
@@ -57,12 +66,11 @@ class PhotoWidget : AppWidgetProvider() {
             ctx.getSystemService(AlarmManager::class.java).cancel(autoPi(ctx, id))
         }
 
-        /** Запускает/останавливает автосмену по интервалу, выбранному в настройках. */
         fun schedule(ctx: Context, id: Int) {
             cancel(ctx, id)
-            val min = Store.interval(ctx, id)
-            if (min <= 0) return
-            val ms = min * 60_000L
+            val minutes = Store.interval(ctx, id)
+            if (minutes <= 0) return
+            val ms = minutes * 60_000L
             ctx.getSystemService(AlarmManager::class.java).setInexactRepeating(
                 AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + ms, ms, autoPi(ctx, id))
         }
@@ -74,8 +82,9 @@ class PhotoWidget : AppWidgetProvider() {
 
             if (photos.isNotEmpty()) {
                 val name = photos[Store.index(ctx, id) % photos.size]
-                BitmapFactory.decodeFile(File(Store.dir(ctx), name).path)?.let { bmp ->
-                    v.setImageViewBitmap(R.id.img, if (Store.rounded(ctx, id)) round(bmp) else bmp)
+                BitmapFactory.decodeFile(File(Store.dir(ctx), name).path)?.let { src ->
+                    val (w, h) = targetSize(ctx, mgr, id)
+                    v.setImageViewBitmap(R.id.img, render(src, w, h, Store.shape(ctx, id), Store.fill(ctx, id)))
                     shown = true
                 }
             }
@@ -88,7 +97,6 @@ class PhotoWidget : AppWidgetProvider() {
 
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
-            // Тап по фото — следующее фото
             val next = Intent(ctx, PhotoWidget::class.java).apply {
                 action = ACTION_NEXT
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -98,7 +106,6 @@ class PhotoWidget : AppWidgetProvider() {
             v.setOnClickPendingIntent(R.id.img, nextPi)
             v.setOnClickPendingIntent(R.id.caption, nextPi)
 
-            // Шестерёнка — настройки этого виджета
             val cfg = Intent(ctx, MainActivity::class.java).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 data = Uri.parse("widget://config/$id")
@@ -110,14 +117,45 @@ class PhotoWidget : AppWidgetProvider() {
             mgr.updateAppWidget(id, v)
         }
 
-        private fun round(src: Bitmap): Bitmap {
-            val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        /** Реальный размер виджета на экране в пикселях (с ограничением по памяти). */
+        private fun targetSize(ctx: Context, mgr: AppWidgetManager, id: Int): Pair<Int, Int> {
+            val o = mgr.getAppWidgetOptions(id)
+            val land = ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            var wDp = o.getInt(if (land) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            var hDp = o.getInt(if (land) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+            if (wDp <= 0 || hDp <= 0) { wDp = 250; hDp = 250 }
+            val d = ctx.resources.displayMetrics.density
+            var w = (wDp * d).toInt()
+            var h = (hDp * d).toInt()
+            val px = w.toFloat() * h
+            val cap = 1_500_000f
+            if (px > cap) { val s = sqrt(cap / px); w = (w * s).toInt(); h = (h * s).toInt() }
+            return w.coerceAtLeast(1) to h.coerceAtLeast(1)
+        }
+
+        private fun render(src: Bitmap, wIn: Int, hIn: Int, shape: Int, fill: Boolean): Bitmap {
+            var w = wIn
+            var h = hIn
+            if (shape == 2) { val s = min(w, h); w = s; h = s }
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val c = Canvas(out)
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            val r = minOf(src.width, src.height) * 0.08f
-            c.drawRoundRect(RectF(0f, 0f, src.width.toFloat(), src.height.toFloat()), r, r, p)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP)
+            val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
+            val r = min(w, h) * 0.07f
+            when (shape) {
+                2 -> c.drawOval(rect, p)
+                1 -> c.drawRoundRect(rect, r, r, p)
+                else -> c.drawRect(rect, p)
+            }
             p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-            c.drawBitmap(src, 0f, 0f, p)
+            val sx = w.toFloat() / src.width
+            val sy = h.toFloat() / src.height
+            val scale = if (fill) max(sx, sy) else min(sx, sy)
+            val dw = src.width * scale
+            val dh = src.height * scale
+            val l = (w - dw) / 2f
+            val t = (h - dh) / 2f
+            c.drawBitmap(src, null, RectF(l, t, l + dw, t + dh), p)
             return out
         }
     }

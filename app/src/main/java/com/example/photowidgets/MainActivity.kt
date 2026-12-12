@@ -21,7 +21,8 @@ class MainActivity : ComponentActivity() {
     private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
     private val photos = mutableListOf<String>()
     private var caption = ""
-    private var rounded = true
+    private var shape = 1
+    private var fill = true
     private var interval = 0
     private val intervals = intArrayOf(0, 1, 5, 15, 30, 60)
     private val labels = arrayOf("Выкл", "Каждую минуту", "Каждые 5 минут", "Каждые 15 минут", "Каждые 30 минут", "Каждый час")
@@ -54,7 +55,8 @@ class MainActivity : ComponentActivity() {
     private fun load() {
         photos.clear(); photos.addAll(Store.photos(this, widgetId))
         caption = Store.caption(this, widgetId)
-        rounded = Store.rounded(this, widgetId)
+        shape = Store.shape(this, widgetId)
+        fill = Store.fill(this, widgetId)
         interval = Store.interval(this, widgetId)
     }
 
@@ -74,9 +76,18 @@ class MainActivity : ComponentActivity() {
             })
         })
 
+        root.addView(text("Форма фото", 14f, topMargin = 8))
+        root.addView(Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, arrayOf("Квадрат", "Скруглённые углы", "Круг"))
+            setSelection(shape)
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) { shape = pos }
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }
+        })
         root.addView(Switch(this).apply {
-            text = "Скруглённые углы"; isChecked = rounded
-            setOnCheckedChangeListener { _, v -> rounded = v }
+            text = "Крупнее: фото на весь виджет"; isChecked = fill
+            setOnCheckedChangeListener { _, v -> fill = v }
             setPadding(0, dp(12), 0, dp(12))
         })
 
@@ -138,7 +149,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun save() {
-        Store.save(this, widgetId, photos, caption.trim(), rounded, interval)
+        Store.save(this, widgetId, photos, caption.trim(), shape, fill, interval)
         PhotoWidget.schedule(this, widgetId)
         PhotoWidget.update(this, AppWidgetManager.getInstance(this), widgetId)
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))

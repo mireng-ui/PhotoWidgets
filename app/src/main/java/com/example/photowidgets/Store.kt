@@ -9,7 +9,7 @@ import java.io.FileOutputStream
 import java.util.UUID
 
 object Store {
-    private const val MAX_SIDE = 720
+    private const val MAX_SIDE = 1080
 
     private fun p(c: Context) = c.getSharedPreferences("widgets", Context.MODE_PRIVATE)
 
@@ -20,16 +20,20 @@ object Store {
             .filter { it.isNotBlank() && File(dir(c), it).exists() }
 
     fun caption(c: Context, id: Int) = p(c).getString("caption_$id", "") ?: ""
-    fun rounded(c: Context, id: Int) = p(c).getBoolean("rounded_$id", true)
+    /** 0 — квадрат, 1 — скруглённые углы, 2 — круг */
+    fun shape(c: Context, id: Int) = p(c).getInt("shape_$id", 1)
+    /** true — фото заполняет весь виджет (крупнее), false — целиком с полями */
+    fun fill(c: Context, id: Int) = p(c).getBoolean("fill_$id", true)
     fun interval(c: Context, id: Int) = p(c).getInt("interval_$id", 0)
     fun index(c: Context, id: Int) = p(c).getInt("index_$id", 0)
     fun setIndex(c: Context, id: Int, i: Int) = p(c).edit().putInt("index_$id", i).apply()
 
-    fun save(c: Context, id: Int, photos: List<String>, caption: String, rounded: Boolean, interval: Int) {
+    fun save(c: Context, id: Int, photos: List<String>, caption: String, shape: Int, fill: Boolean, interval: Int) {
         p(c).edit()
             .putString("photos_$id", photos.joinToString("|"))
             .putString("caption_$id", caption)
-            .putBoolean("rounded_$id", rounded)
+            .putInt("shape_$id", shape)
+            .putBoolean("fill_$id", fill)
             .putInt("interval_$id", interval)
             .putInt("index_$id", 0)
             .apply()
@@ -37,8 +41,8 @@ object Store {
 
     fun delete(c: Context, id: Int) {
         photos(c, id).forEach { File(dir(c), it).delete() }
-        p(c).edit().remove("photos_$id").remove("caption_$id")
-            .remove("rounded_$id").remove("interval_$id").remove("index_$id").apply()
+        p(c).edit().remove("photos_$id").remove("caption_$id").remove("shape_$id")
+            .remove("fill_$id").remove("interval_$id").remove("index_$id").apply()
     }
 
     /** Копирует фото во внутреннее хранилище, уменьшая до MAX_SIDE. */
@@ -54,7 +58,7 @@ object Store {
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
         val name = UUID.randomUUID().toString() + ".jpg"
-        FileOutputStream(File(dir(c), name)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+        FileOutputStream(File(dir(c), name)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         name
     } catch (e: Exception) {
         null
