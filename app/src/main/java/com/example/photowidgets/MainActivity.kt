@@ -152,6 +152,6 @@ class MainActivity : ComponentActivity() {
             text = s; textSize = size; setTextColor(color)
             if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.START
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(topMargin) }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { this.topMargin = dp(topMargin) }
         }
 }
